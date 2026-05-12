@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Felix The Dungeon Cat</title>
+    <style>
+        body { background: #111; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; color: white; font-family: 'Courier New', Courier, monospace; overflow: hidden; }
+
+        /* The Fix: Added overflow: hidden and fixed dimensions to prevent the "double cat" outside the box */
+        #game-container {
+            position: relative;
+            width: 800px;
+            height: 500px;
+            border: 4px solid #444;
+            overflow: hidden;
+            background: #000;
+        }
+
+        canvas {
+            image-rendering: pixelated;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+
+        .sprite { position: absolute; pointer-events: none; image-rendering: pixelated; }
+        #player-sprite { z-index: 5; }
+        #boss-sprite { z-index: 4; display: none; }
+        #sword-sprite { z-index: 6; display: none; }
+
+        #ui {
+            position: absolute; display: none;
+            background: linear-gradient(135deg, #2c1e1e 0%, #1a0f0f 100%);
+            padding: 30px; border: 5px double #d4af37;
+            box-shadow: 0 0 20px #000; text-align: center;
+            top: 50%; left: 50%; transform: translate(-50%, -50%);
+            z-index: 10; width: 350px; border-radius: 10px;
+        }
+        #ui h2 { color: #d4af37; margin: 0; font-size: 20px; }
+        #ui h3 { font-size: 18px; margin: 15px 0; }
+        input { background: #000; color: #0f0; border: 2px solid #d4af37; padding: 10px; font-size: 18px; text-align: center; width: 80%; border-radius: 5px; outline: none; }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="gameCanvas" width="800" height="500"></canvas>
+        <img id="player-sprite" class="sprite" src="cat.gif" width="60" height="60">
+        <img id="boss-sprite" class="sprite" src="boss.gif" width="100" height="100">
+        <img id="sword-sprite" class="sprite" src="sword.png" width="40" height="40">
+
+        <div id="ui">
+            <h2 id="qCountText">Trial 1/5</h2>
+            <h3 id="qText">Question</h3>
+            <input type="text" id="ansInput" autocomplete="off">
+            <p>Press ENTER to submit</p>
+        </div>
+    </div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const ui = document.getElementById('ui');
+const ansInput = document.getElementById('ansInput');
+const playerEl = document.getElementById('player-sprite');
+const bossEl = document.getElementById('boss-sprite');
+const swordEl = document.getElementById('sword-sprite');
+
+let questions = [
+    { q: "What is 5 + 7?", a: "12" }, { q: "Capital of France?", a: "paris" },
+    { q: "How many legs does a spider have?", a: "8" }, { q: "Color of an emerald?", a: "green" },
+    { q: "What is 10 x 3?", a: "30" }, { q: "Opposite of 'Tall'?", a: "short" },
+    { q: "How many days in a week?", a: "7" }, { q: "Planet we live on?", a: "earth" },
+    { q: "What is 100 - 50?", a: "50" }, { q: "Who painted the Mona Lisa?", a: "da vinci" },
+    { q: "Largest ocean on Earth?", a: "pacific" }, { q: "What is 12 / 4?", a: "3" },
+    { q: "Color of a banana?", a: "yellow" }, { q: "How many continents are there?", a: "7" },
+    { q: "Square root of 9?", a: "3" }, { q: "Fastest land animal?", a: "cheetah" },
+    { q: "Capital of Italy?", a: "rome" }, { q: "What is 15 + 15?", a: "30" },
+    { q: "Does the sun rise in the East?", a: "yes" }, { q: "Baby cat name?", a: "kitten" },
+    { q: "Colors in a rainbow?", a: "7" }, { q: "Hardest natural substance?", a: "diamond" },
+    { q: "What is 20 + 20?", a: "40" }, { q: "Is fire hot or cold?", a: "hot" },
+    { q: "Capital of Japan?", a: "tokyo" }, { q: "What is 5 x 5?", a: "25" },
+    { q: "Shape of a pizza?", a: "circle" }, { q: "Months in a year?", a: "12" },
+    { q: "What is 9 + 10?", a: "19" }, { q: "Frozen water is called?", a: "ice" },
+    { q: "What do bees make?", a: "honey" }, { q: "What is 50 + 50?", a: "100" },
+    { q: "Capital of the UK?", a: "london" }, { q: "Sides in a triangle?", a: "3" },
+    { q: "What is 8 x 2?", a: "16" }, { q: "Color: Red, Blue, and...?", a: "yellow" },
+    { q: "Do birds fly?", a: "yes" }, { q: "What is 30 - 10?", a: "20" },
+    { q: "Largest planet?", a: "jupiter" }, { q: "Hours in a day?", a: "24" },
+    { q: "Opposite of 'Night'?", a: "day" }, { q: "What is 11 + 11?", a: "22" },
+    { q: "Smallest prime number?", a: "2" }, { q: "Capital of Spain?", a: "madrid" },
+    { q: "What is 100 / 10?", a: "10" }, { q: "What animal says 'Moo'?", a: "cow" },
+    { q: "Seconds in a minute?", a: "60" }, { q: "What is 6 + 6?", a: "12" },
+    { q: "Is an apple a fruit?", a: "yes" }, { q: "Capital of Germany?", a: "berlin" }
+];
+
+function rumble(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+}
+rumble(questions);
+
+const walkableZones = {
+    1: [ { x: 250, y: 140, w: 245, h: 290 }, { x: 0, y: 250, w: 300, h: 70 }, { x: 500, y: 250, w: 300, h: 70 }, { x: 330, y: 0, w: 50, h: 150 } ],
+    2: [ { x: 287, y: 10, w: 113, h: 470 }, { x: 350, y: 240, w: 455, h: 70 } ],
+    3: [ { x: 150, y: 100, w: 500, h: 320 } ]
+};
+
+const img = { map1: new Image(), map2: new Image(), map3: new Image() };
+img.map1.src = 'map2.png'; img.map2.src = 'map1.png'; img.map3.src = 'map3.png';
+
+let state = {
+    level: 1, mode: 'EXPLORE',
+    player: { x: 400, y: 350, hp: 100, flip: false, attacking: false },
+    enemy: { x: 600, y: 200, hp: 10, active: false, type: 'PENALTY', lastAttack: 0 },
+    quiz: { currentIdx: 0, correct: 0, wrong: 0, startIdx: 0 },
+    keys: {}, quizTriggered: false
+};
+
+window.addEventListener('keydown', e => {
+    state.keys[e.code] = true;
+    if (e.code === 'Space' && state.mode === 'EXPLORE') attack();
+    if (e.code === 'Enter' && state.mode === 'QUIZ') checkAns();
+});
+window.addEventListener('keyup', e => state.keys[e.code] = false);
+
+function attack() {
+    if (state.player.attacking) return;
+    state.player.attacking = true;
+    swordEl.style.display = 'block';
+    if (state.enemy.active) {
+        if (Math.hypot(state.player.x - state.enemy.x, state.player.y - state.enemy.y) < 100) {
+            state.enemy.hp -= 2; state.enemy.x += 40;
+        }
+    }
+    setTimeout(() => { state.player.attacking = false; swordEl.style.display = 'none'; }, 200);
+}
+
+function update() {
+    if (state.mode !== 'EXPLORE') return;
+
+    let nextX = state.player.x, nextY = state.player.y;
+    if (state.keys['ArrowUp']) nextY -= 4;
+    if (state.keys['ArrowDown']) nextY += 4;
+    if (state.keys['ArrowLeft']) { nextX -= 4; state.player.flip = true; }
+    if (state.keys['ArrowRight']) { nextX += 4; state.player.flip = false; }
+
+    if (zonesCollide(nextX, nextY)) { state.player.x = nextX; state.player.y = nextY; }
+
+    playerEl.style.left = state.player.x + "px"; playerEl.style.top = state.player.y + "px";
+    playerEl.style.transform = state.player.flip ? "scaleX(-1)" : "scaleX(1)";
+
+    if (state.player.attacking) {
+        swordEl.style.left = (state.player.flip ? state.player.x - 30 : state.player.x + 50) + "px";
+        swordEl.style.top = (state.player.y + 10) + "px";
+    }
+
+    if (!state.quizTriggered && state.player.y < 50 && state.level < 3) {
+        startQuiz();
+    }
+
+    if (state.enemy.active) {
+        bossEl.style.display = 'block';
+        let angle = Math.atan2(state.player.y - state.enemy.y, state.player.x - state.enemy.x);
+        state.enemy.x += Math.cos(angle) * 1.8;
+        state.enemy.y += Math.sin(angle) * 1.8;
+        bossEl.style.left = state.enemy.x + "px";
+        bossEl.style.top = state.enemy.y + "px";
+
+        if (Math.hypot(state.player.x - state.enemy.x, state.player.y - state.enemy.y) < 40) {
+            let now = Date.now();
+            if (now - state.enemy.lastAttack > 1000) {
+                state.player.hp -= 10;
+                state.enemy.lastAttack = now;
+            }
+            if (state.player.hp <= 0) location.reload();
+        }
+        if (state.enemy.hp <= 0) {
+            state.enemy.active = false;
+            bossEl.style.display = 'none';
+            if (state.enemy.type === 'PENALTY') { nextLevel(); }
+            else { alert("Final Boss Slain!"); location.reload(); }
+        }
+    }
+}
+
+function startQuiz() {
+    state.mode = 'QUIZ';
+    state.quizTriggered = true;
+    state.quiz.correct = 0;
+    state.quiz.wrong = 0;
+    state.quiz.startIdx = state.quiz.currentIdx;
+    ui.style.display = 'block';
+    showQuestion();
+}
+
+function showQuestion() {
+    let relativeCount = state.quiz.currentIdx - state.quiz.startIdx + 1;
+    document.getElementById('qCountText').innerText = `Trial ${relativeCount}/5`;
+    document.getElementById('qText').innerText = questions[state.quiz.currentIdx].q;
+    ansInput.value = ""; ansInput.focus();
+}
+
+function checkAns() {
+    let userAns = ansInput.value.toLowerCase().trim();
+    let correctAns = questions[state.quiz.currentIdx].a.toLowerCase().trim();
+
+    if (userAns === correctAns) state.quiz.correct++;
+    else state.quiz.wrong++;
+
+    state.quiz.currentIdx++;
+    if (state.quiz.currentIdx >= questions.length) { rumble(questions); state.quiz.currentIdx = 0; }
+
+    let relativeCount = state.quiz.currentIdx - state.quiz.startIdx;
+    if (relativeCount < 5) showQuestion();
+    else endQuiz();
+}
+
+function endQuiz() {
+    ui.style.display = 'none';
+    state.mode = 'EXPLORE';
+
+    if (state.quiz.wrong >= 2) {
+        state.enemy.active = true;
+        state.enemy.hp = 10;
+        state.enemy.type = 'PENALTY';
+        state.enemy.x = 400;
+        state.enemy.y = 100;
+        bossEl.style.display = 'block';
+    } else {
+        nextLevel();
+    }
+}
+
+function nextLevel() {
+    state.level++;
+    state.player.y = 400;
+    state.quizTriggered = false;
+    state.mode = 'EXPLORE';
+    if (state.level === 3) {
+        state.enemy.active = true;
+        state.enemy.hp = 20;
+        state.enemy.type = 'BOSS';
+        bossEl.style.display = 'block';
+    }
+}
+
+function zonesCollide(nx, ny) {
+    return walkableZones[state.level].some(z => nx + 30 > z.x && nx < z.x + z.w && ny + 30 > z.y && ny < z.y + z.h);
+}
+
+function draw() {
+    ctx.clearRect(0, 0, 800, 500);
+    if (img[`map${state.level}`].complete) ctx.drawImage(img[`map${state.level}`], 0, 0, 800, 500);
+
+    ctx.fillStyle = "black"; ctx.fillRect(20, 20, 204, 24);
+    ctx.fillStyle = "#00ff00"; ctx.fillRect(22, 22, state.player.hp * 2, 20);
+
+    if (state.enemy.active) {
+        ctx.fillStyle = "red"; ctx.fillRect(state.enemy.x, state.enemy.y - 15, state.enemy.hp * 5, 8);
+    }
+    requestAnimationFrame(() => { update(); draw(); });
+}
+window.onload = draw;
+</script>
+</body>
+</html>
